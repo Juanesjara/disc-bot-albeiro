@@ -87,6 +87,14 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
 
     // Buffer intermedio para suavizar la lectura hacia discord-player/ffmpeg
     const buffered = new PassThrough({ highWaterMark: 4 * 1024 * 1024 });
+    // Al saltar o parar, discord-player destruye lo que lee de aquí (demuxer o ffmpeg)
+    // pero solo hace unpipe de este stream: yt-dlp seguía vivo y, en pistas largas,
+    // bloqueado para siempre con el buffer lleno. Si el lector se cierra, cerrar también.
+    const pipe = buffered.pipe.bind(buffered);
+    buffered.pipe = ((dest: NodeJS.WritableStream, options?: { end?: boolean }) => {
+        (dest as any).once?.('close', () => buffered.destroy());
+        return pipe(dest, options);
+    }) as typeof buffered.pipe;
 
     let lastErr = '';
     subprocess.stderr?.on('data', (chunk: Buffer) => {

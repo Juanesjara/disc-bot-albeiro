@@ -48,10 +48,11 @@ export const QUEUE_AUDIO_OPTIONS = {
     disableSeeker: true,
 };
 
-// itags de YouTube que son Opus en webm (con sufijos como 251-drc o 251-1).
-// 774 = Opus ~256 kbps (cuentas Premium). Uno desconocido no se marca: va por ffmpeg.
+// itags Opus en webm que se mandan directo a Discord (con sufijos como 251-drc o 251-1).
+// 774 (Opus ~256 kbps, cuentas Premium) NO: enviado directo sonaba con micro-cortes
+// en Discord; si llega, se re-codifica. Uno desconocido tampoco se marca: va por ffmpeg.
 export function isWebmOpusFormat(formatId: string | undefined): boolean {
-    return /^(249|250|251|774)(-|$)/.test(formatId ?? '');
+    return /^(249|250|251)(-|$)/.test(formatId ?? '');
 }
 
 export function initStreamer(cookies: string | null): void {
@@ -61,10 +62,11 @@ export function initStreamer(cookies: string | null): void {
 // Lanza yt-dlp (y ffmpeg si hay seek) y devuelve un PassThrough con el audio
 export function spawnStream(url: string, title?: string, seekSeconds = 0): PassThrough {
     const ytdlOptions: any = {
-        // Con seek forzamos webm/opus: es lo que ffmpeg puede remuxear desde un pipe
+        // Primero 251 (Opus ~130 kbps): es el que se manda directo sin cortes (ver
+        // isWebmOpusFormat). Con seek forzamos webm/opus: es lo que ffmpeg remuxea desde un pipe
         format: seekSeconds > 0
-            ? 'bestaudio[acodec=opus]/bestaudio[ext=webm]'
-            : 'bestaudio[acodec=opus]/bestaudio/18',
+            ? '251/bestaudio[acodec=opus]/bestaudio[ext=webm]'
+            : '251/bestaudio[acodec=opus]/bestaudio/18',
         output: '-',
         // Sin quiet: con -o - yt-dlp escribe su progreso en stderr, y de ahí se saca
         // el formato elegido (251 = Opus; 18 = audio del video 360p, peor calidad)

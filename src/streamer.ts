@@ -25,6 +25,8 @@ interface CacheEntry {
 let cookiesFile: string | null = null;
 const MAX_CACHE = 2; // por servidor
 const TTL_MS = 15 * 60 * 1000; // si en 15 min no se usó, descartar (canción muy larga o cola cambiada)
+// Línea informativa de yt-dlp con el formato elegido, p. ej. "Downloading 1 format(s): 251"
+const FORMAT_LINE = /Downloading \d+ format\(s\): (\S+)/;
 
 export function initStreamer(cookies: string | null): void {
     cookiesFile = cookies;
@@ -38,14 +40,15 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
             ? 'bestaudio[acodec=opus]/bestaudio[ext=webm]'
             : 'bestaudio[acodec=opus]/bestaudio/18',
         output: '-',
-        quiet: true,
+        // Sin quiet: con -o - yt-dlp escribe su progreso en stderr, y de ahí se saca
+        // el formato elegido (251 = Opus; 18 = audio del video 360p, peor calidad)
+        noProgress: true,
         noWarnings: true,
         noPlaylist: true,
         jsRuntime: 'node',
-        // Combo probado en Railway: los tres usan cookies y se cubren entre sí
-        // (tv solo falla a veces con "The page needs to be reloaded";
-        //  android/ios ignoran cookies y piden login)
-        extractorArgs: 'youtube:player_client=tv,web_safari,mweb',
+        // Sin player_client forzado: los clientes por defecto de yt-dlp siguen los
+        // cambios de YouTube. En dic-2026 forzar tv,web_safari,mweb ya no daba audio
+        // solo (SABR) y caía al formato 18: AAC del video 360p, con agudos cortados.
         forceIpv4: true,
     };
     if (cookiesFile) ytdlOptions.cookies = cookiesFile;
@@ -59,8 +62,16 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
 
     let lastErr = '';
     subprocess.stderr?.on('data', (chunk: Buffer) => {
-        const line = chunk.toString().trim();
-        if (line) { lastErr = line.split('\n')[0]; console.error('[yt-dlp]', lastErr); }
+        for (const line of chunk.toString().split('\n').map(l => l.trim()).filter(Boolean)) {
+            if (line.startsWith('[')) {
+                // Mensajes informativos ([youtube], [info], [download]...): solo interesa el formato
+                const format = line.match(FORMAT_LINE)?.[1];
+                if (format) console.log(`[Stream] formato ${format}: ${title ?? url}`);
+            } else {
+                lastErr = line;
+                console.error('[yt-dlp]', line);
+            }
+        }
     });
     // CRÍTICO: capturar el rechazo del subproceso para que un track fallido
     // NO tumbe todo el proceso (unhandled rejection -> crash del bot).

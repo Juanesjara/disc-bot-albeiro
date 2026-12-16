@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection } from 'discord.js';
 import { Player, onBeforeCreateStream, onAfterCreateStream } from 'discord-player';
 import { SpotifyExtractor, AttachmentExtractor } from '@discord-player/extractor';
 import { YoutubeExtractor } from 'discord-player-youtubei';
-import { initStreamer, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
+import { initStreamer, keepYtDlpUpdated, LEAVE_ON_END_MS, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
 import path from 'path';
 import fs from 'fs';
 import { config } from './config/config';
@@ -51,6 +51,7 @@ client.prefix = config.prefix;
 
     // YouTube: yt-dlp descarga y streamea el audio directamente (ver src/streamer.ts).
     initStreamer(hasCookies ? cookiesFile : null);
+    keepYtDlpUpdated();
 
     // Hook global (aplica a todas las colas): es el único punto donde discord-player
     // entrega track + cola juntos. createStream del extractor no recibe la cola y
@@ -96,11 +97,14 @@ client.prefix = config.prefix;
     }));
 
     // El extractor sigue buscando en YouTube; su createStream solo se usa para tracks
-    // puenteados (Spotify → YouTube), que no pasan por el hook de arriba.
+    // puenteados (Spotify → YouTube), que no pasan por el hook de arriba. playable()
+    // hace que un yt-dlp que muere antes de dar audio sea un error (discord-player pasa
+    // a la siguiente) y no un stream vacío que dejaba la cola en silencio. El objeto
+    // { stream, $fmt } lo devuelve tal cual el SpotifyExtractor: también va en Opus directo.
     await player.extractors.register(YoutubeExtractor, {
         createStream: async (track: any) => {
             console.log(`[Stream] Iniciando pipe de yt-dlp para: ${track.title ?? track.url}`);
-            return spawnStream(track.url, track.title);
+            return playable(spawnStream(track.url, track.title)) as any;
         },
     });
     // Spotify (opcional): solo para `=play` con URLs de Spotify. El quiz no lo necesita.
@@ -162,6 +166,29 @@ client.prefix = config.prefix;
     player.events.on('playerStart', prefetchNext);
     player.events.on('audioTrackAdd', prefetchNext);
     player.events.on('audioTracksAdd', prefetchNext);
+
+    // Al acabarse la cola, quedarse LEAVE_ON_END_MS por si piden otra (sin reconectar).
+    // No se usa leaveOnEndCooldown: su temporizador no se cancela nunca y uno viejo
+    // sacaba al bot mientras cargaba una canción nueva o en medio de un quiz.
+    const leaveTimers = new Map<string, NodeJS.Timeout>();
+    const cancelLeave = (queue: any) => {
+        const guildId = queue?.guild?.id;
+        clearTimeout(leaveTimers.get(guildId));
+        leaveTimers.delete(guildId);
+    };
+    player.events.on('emptyQueue', (queue: any) => {
+        const guildId = queue?.guild?.id;
+        if (!guildId || quizGuilds.has(guildId)) return;
+        cancelLeave(queue);
+        leaveTimers.set(guildId, setTimeout(() => {
+            leaveTimers.delete(guildId);
+            if (quizGuilds.has(guildId) || player.nodes.get(guildId) !== queue || queue.isPlaying()) return;
+            queue.delete();
+        }, LEAVE_ON_END_MS).unref());
+    });
+    for (const event of ['playerStart', 'audioTrackAdd', 'audioTracksAdd', 'queueDelete'] as const) {
+        player.events.on(event, cancelLeave);
+    }
     // Limpiar solo las precargas de ESE servidor. Durante el quiz, la cola se queda
     // vacía entre canciones: no tocar sus precargas (MusicQuiz.cleanup las limpia).
     player.events.on('emptyQueue', (queue: any) => {

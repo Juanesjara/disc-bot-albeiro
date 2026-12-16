@@ -53,6 +53,8 @@ export class MusicQuiz {
     private currentUrl: string | null = null;
     // Listener de playerError de este quiz (se quita en cleanup)
     private playerErrorListener: ((queue: GuildQueue, error: Error, track: Track) => void) | null = null;
+    // Listener de queueDelete de este quiz (se quita en cleanup)
+    private queueDeleteListener: ((queue: GuildQueue) => void) | null = null;
 
     constructor(message: Message, mode: 'artist' | 'title' | 'both') {
         this.textChannel = message.channel as TextChannel;
@@ -101,6 +103,17 @@ export class MusicQuiz {
         };
         useMainPlayer().events.on('playerError', this.playerErrorListener);
 
+        // discord-player borra la cola él solo si todos salen del canal o desconectan al bot.
+        // Sin esto el quiz seguía: en la siguiente ronda volvía a entrar al canal vacío.
+        // El queue.delete() de cleanup() también dispara esto, pero ya con stopped = true.
+        this.queueDeleteListener = (queue) => {
+            if (queue?.guild?.id !== this.guildId || this.stopped) return;
+            console.log('[Quiz] La cola se borró (canal vacío o bot desconectado): fin del quiz');
+            this.printStatus('Quiz detenido: no queda nadie en el canal de voz.');
+            this.cleanup();
+        };
+        useMainPlayer().events.on('queueDelete', this.queueDeleteListener);
+
         await this.send(this.buildStartMessage());
         await this.playSong();
     }
@@ -127,7 +140,7 @@ export class MusicQuiz {
         }
 
         await this.send(`:musical_note: Canción **${index + 1}/${this.songs.length}** — ¡Adivina!`);
-        if (this.stopped) return;
+        if (this.isStale(index)) return;
 
         const player = useMainPlayer();
         // Buscar en YouTube Music por título+artista; filtrar remixes y elegir la versión más vista
@@ -135,8 +148,9 @@ export class MusicQuiz {
 
         try {
             const tracks = await searchSongs(query);
-            // =stop durante la búsqueda: no volver a entrar al canal ni revelar la canción
-            if (this.stopped) return;
+            // =stop o =vskip durante la búsqueda: no volver a entrar al canal ni
+            // poner una canción que ya se reveló
+            if (this.isStale(index)) return;
 
             if (!tracks.length) {
                 return this.nextSong('No encontré esta canción en YouTube, pasando a la siguiente.');
@@ -181,12 +195,18 @@ export class MusicQuiz {
 
         // Verificar si el quiz fue detenido mientras esperábamos el stream, o si la
         // canción ya falló y se pasó a otra (playerError durante el play)
-        if (this.stopped || this.transitioning || this.currentIndex !== index) return;
+        if (this.isStale(index)) return;
 
         if (this.songTimer) clearTimeout(this.songTimer);
         this.songTimer = setTimeout(() => {
             this.nextSong(':alarm_clock: ¡Se acabó el tiempo! No adivinaron la canción.');
         }, 60_000);
+    }
+
+    // La ronda `index` ya no es la actual: el quiz paró, o se pasó de canción
+    // (o se está pasando) mientras esperábamos un await
+    private isStale(index: number): boolean {
+        return this.stopped || this.transitioning || this.currentIndex !== index;
     }
 
     // Filtrar remixes y elegir la versión más vista
@@ -360,6 +380,10 @@ export class MusicQuiz {
         if (this.playerErrorListener) {
             useMainPlayer().events.off('playerError', this.playerErrorListener);
             this.playerErrorListener = null;
+        }
+        if (this.queueDeleteListener) {
+            useMainPlayer().events.off('queueDelete', this.queueDeleteListener);
+            this.queueDeleteListener = null;
         }
         // Descartar las precargas del quiz de ESTE servidor (no las de otros)
         clearPrefetched(this.guildId);

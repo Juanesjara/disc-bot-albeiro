@@ -38,7 +38,8 @@ COPY package.json package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 # El usuario `node` debe poder crear /app/cookies.txt desde YOUTUBE_COOKIES_B64
-RUN chown node:node /app
+# y actualizar yt-dlp sin redeploy (keepYtDlpUpdated en src/streamer.ts)
+RUN chown node:node /app && chown -R node:node node_modules/youtube-dl-exec/bin
 USER node
 
 CMD ["node", "dist/index.js"]

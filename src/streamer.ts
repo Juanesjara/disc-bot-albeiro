@@ -1,6 +1,6 @@
 import { PassThrough } from 'stream';
 import { spawn } from 'child_process';
-import youtubeDl from 'youtube-dl-exec';
+import youtubeDl, { update as updateYtDlp } from 'youtube-dl-exec';
 import ffmpegPath from 'ffmpeg-static';
 
 // ==========================================================================
@@ -55,6 +55,22 @@ export function isWebmOpusFormat(formatId: string | undefined): boolean {
     return /^(249|250|251)(-|$)/.test(formatId ?? '');
 }
 
+// Cuánto se queda el bot en el canal cuando se acaba la cola (leaveOnEndCooldown)
+export const LEAVE_ON_END_MS = 2 * 60_000;
+
+// YouTube rompe versiones viejas de yt-dlp seguido y el bot puede pasar semanas sin
+// redeploy: se actualiza al arrancar y cada día. En Docker su carpeta es del usuario
+// `node` para que pueda reemplazarlo; los yt-dlp que ya corren siguen con el viejo.
+const YTDLP_UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
+export function keepYtDlpUpdated(): void {
+    const lastLine = (text: unknown) => String(text ?? '').trim().split('\n').pop();
+    const run = () => updateYtDlp()
+        .then((r: any) => console.log('[yt-dlp]', lastLine(r?.stdout)))
+        .catch((err: any) => console.error('[yt-dlp] No se pudo actualizar:', lastLine(err?.stderr || err?.message)));
+    run();
+    setInterval(run, YTDLP_UPDATE_EVERY_MS).unref();
+}
+
 export function initStreamer(cookies: string | null): void {
     cookiesFile = cookies;
 }
@@ -87,6 +103,17 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
 
     // Buffer intermedio para suavizar la lectura hacia discord-player/ffmpeg
     const buffered = new PassThrough({ highWaterMark: 4 * 1024 * 1024 });
+    // Al saltar o parar, discord-player destruye lo que lee de aquí (demuxer o ffmpeg)
+    // pero solo hace unpipe de este stream: yt-dlp seguía vivo y, en pistas largas,
+    // bloqueado para siempre con el buffer lleno. Si el lector se cierra, cerrar también.
+    // Y al revés: pipe() no pasa los errores, así que si yt-dlp falla a mitad de canción
+    // se cierra el lector para que la canción termine en vez de quedarse en Buffering.
+    const pipe = buffered.pipe.bind(buffered);
+    buffered.pipe = ((dest: NodeJS.WritableStream, options?: { end?: boolean }) => {
+        (dest as any).once?.('close', () => buffered.destroy());
+        buffered.once('error', () => (dest as any).destroy?.());
+        return pipe(dest, options);
+    }) as typeof buffered.pipe;
 
     let lastErr = '';
     subprocess.stderr?.on('data', (chunk: Buffer) => {

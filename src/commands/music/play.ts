@@ -83,7 +83,8 @@ const command: Command = {
                 nodeOptions: {
                     metadata: { channel: message.channel as TextChannel },
                     ...QUEUE_AUDIO_OPTIONS,
-                    leaveOnEnd: true,
+                    // Al acabar la cola se queda LEAVE_ON_END_MS (temporizador en index.ts)
+                    leaveOnEnd: false,
                     leaveOnEmpty: true,
                     leaveOnEmptyCooldown: 10000,
                 },

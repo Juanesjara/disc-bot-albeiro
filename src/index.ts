@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection } from 'discord.js';
 import { Player, onBeforeCreateStream, onAfterCreateStream } from 'discord-player';
 import { SpotifyExtractor, AttachmentExtractor } from '@discord-player/extractor';
 import { YoutubeExtractor } from 'discord-player-youtubei';
-import { initStreamer, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
+import { initStreamer, keepYtDlpUpdated, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
 import path from 'path';
 import fs from 'fs';
 import { config } from './config/config';
@@ -51,6 +51,7 @@ client.prefix = config.prefix;
 
     // YouTube: yt-dlp descarga y streamea el audio directamente (ver src/streamer.ts).
     initStreamer(hasCookies ? cookiesFile : null);
+    keepYtDlpUpdated();
 
     // Hook global (aplica a todas las colas): es el único punto donde discord-player
     // entrega track + cola juntos. createStream del extractor no recibe la cola y
@@ -96,11 +97,14 @@ client.prefix = config.prefix;
     }));
 
     // El extractor sigue buscando en YouTube; su createStream solo se usa para tracks
-    // puenteados (Spotify → YouTube), que no pasan por el hook de arriba.
+    // puenteados (Spotify → YouTube), que no pasan por el hook de arriba. playable()
+    // hace que un yt-dlp que muere antes de dar audio sea un error (discord-player pasa
+    // a la siguiente) y no un stream vacío que dejaba la cola en silencio. El objeto
+    // { stream, $fmt } lo devuelve tal cual el SpotifyExtractor: también va en Opus directo.
     await player.extractors.register(YoutubeExtractor, {
         createStream: async (track: any) => {
             console.log(`[Stream] Iniciando pipe de yt-dlp para: ${track.title ?? track.url}`);
-            return spawnStream(track.url, track.title);
+            return playable(spawnStream(track.url, track.title)) as any;
         },
     });
     // Spotify (opcional): solo para `=play` con URLs de Spotify. El quiz no lo necesita.

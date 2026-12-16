@@ -3,7 +3,7 @@ import { useMainPlayer } from 'discord-player';
 import { BotClient, Command } from '../../types';
 import { rejectIfQuizActive } from '../../quiz/MusicQuiz';
 import { searchSongs } from '../../services/youtubeMusic';
-import { QUEUE_AUDIO_OPTIONS } from '../../streamer';
+import { QUEUE_AUDIO_OPTIONS, LEAVE_ON_END_MS } from '../../streamer';
 
 function formatViews(views: number): string {
     if (!views) return 'N/A';
@@ -91,6 +91,8 @@ const command: Command = {
                         metadata: { channel: message.channel as TextChannel },
                         ...QUEUE_AUDIO_OPTIONS,
                         leaveOnEnd: true,
+                        // Quedarse un rato: un =play justo después no tiene que reconectar
+                        leaveOnEndCooldown: LEAVE_ON_END_MS,
                         leaveOnEmpty: true,
                         leaveOnEmptyCooldown: 10000,
                     },

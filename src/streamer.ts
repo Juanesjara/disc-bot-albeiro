@@ -1,6 +1,6 @@
 import { PassThrough } from 'stream';
 import { spawn } from 'child_process';
-import youtubeDl from 'youtube-dl-exec';
+import youtubeDl, { update as updateYtDlp } from 'youtube-dl-exec';
 import ffmpegPath from 'ffmpeg-static';
 
 // ==========================================================================
@@ -53,6 +53,22 @@ export const QUEUE_AUDIO_OPTIONS = {
 // en Discord; si llega, se re-codifica. Uno desconocido tampoco se marca: va por ffmpeg.
 export function isWebmOpusFormat(formatId: string | undefined): boolean {
     return /^(249|250|251)(-|$)/.test(formatId ?? '');
+}
+
+// Cuánto se queda el bot en el canal cuando se acaba la cola (leaveOnEndCooldown)
+export const LEAVE_ON_END_MS = 2 * 60_000;
+
+// YouTube rompe versiones viejas de yt-dlp seguido y el bot puede pasar semanas sin
+// redeploy: se actualiza al arrancar y cada día. En Docker su carpeta es del usuario
+// `node` para que pueda reemplazarlo; los yt-dlp que ya corren siguen con el viejo.
+const YTDLP_UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
+export function keepYtDlpUpdated(): void {
+    const lastLine = (text: unknown) => String(text ?? '').trim().split('\n').pop();
+    const run = () => updateYtDlp()
+        .then((r: any) => console.log('[yt-dlp]', lastLine(r?.stdout)))
+        .catch((err: any) => console.error('[yt-dlp] No se pudo actualizar:', lastLine(err?.stderr || err?.message)));
+    run();
+    setInterval(run, YTDLP_UPDATE_EVERY_MS).unref();
 }
 
 export function initStreamer(cookies: string | null): void {

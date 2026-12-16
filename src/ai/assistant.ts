@@ -11,6 +11,7 @@ const MODEL = 'deepseek-flash';
 const TIMEOUT_MS = 20_000;
 // Tope de vueltas modelo → herramientas por mención, para que una frase rara no se convierta en un bucle
 const MAX_TURNS = 4;
+const EXECUTED = 'Ejecutado. El comando ya publicó su resultado en el canal.';
 
 const CAPABILITIES = 'poner canciones, saltar, parar, pausar, reanudar, ver la cola, ver qué suena, '
     + 'pasar la letra de la canción, explicar cómo ajustar el volumen, quitar de la cola, limpiar la cola, loop, shuffle y quiz con una playlist de Spotify';
@@ -227,11 +228,17 @@ async function askModel(client: BotClient, message: Message, text: string, tools
 
             messages.push({ role: 'assistant', content: reply.content ?? '', tool_calls: toolCalls });
             // En orden y de una en una: "pon X y sube el volumen" depende del orden
+            let allDone = true;
             for (const call of toolCalls) {
                 const result = await runToolCall(client, message, call);
                 usedTools = true;
+                if (result !== EXECUTED) allDone = false;
                 messages.push({ role: 'tool', tool_call_id: call.id, content: result });
             }
+            // Todo salió bien y los comandos ya respondieron: otra vuelta al modelo solo
+            // gastaba tiempo y saldo (su texto no se publica) y a veces repetía la acción.
+            // Si algo falló, sí se le devuelve el error para que lo corrija.
+            if (allDone) return;
         }
         console.warn(`[IA] Se alcanzó el máximo de ${MAX_TURNS} vueltas (autor=${message.author.tag})`);
     } catch (err: any) {
@@ -302,7 +309,7 @@ async function runCommand(client: BotClient, message: Message, name: string, arg
     console.log(`[IA] → ${name}`);
     try {
         await command.execute(client, message, args);
-        return 'Ejecutado. El comando ya publicó su resultado en el canal.';
+        return EXECUTED;
     } catch (err) {
         console.error(`[IA] Error ejecutando ${name}:`, err);
         await message.channel.send(':warning: Ocurrió un error al ejecutar ese comando.').catch(logSendError);

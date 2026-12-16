@@ -3,6 +3,7 @@ import { useMainPlayer } from 'discord-player';
 import { BotClient, Command } from '../../types';
 import { rejectIfQuizActive } from '../../quiz/MusicQuiz';
 import { searchSongs } from '../../services/youtubeMusic';
+import { QUEUE_AUDIO_OPTIONS } from '../../streamer';
 
 function formatViews(views: number): string {
     if (!views) return 'N/A';
@@ -88,7 +89,7 @@ const command: Command = {
                     requestedBy: message.author,
                     nodeOptions: {
                         metadata: { channel: message.channel as TextChannel },
-                        volume: 75,
+                        ...QUEUE_AUDIO_OPTIONS,
                         leaveOnEnd: true,
                         leaveOnEmpty: true,
                         leaveOnEmptyCooldown: 10000,

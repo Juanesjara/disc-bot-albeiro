@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection } from 'discord.js';
 import { Player, onBeforeCreateStream } from 'discord-player';
 import { SpotifyExtractor, AttachmentExtractor } from '@discord-player/extractor';
 import { YoutubeExtractor } from 'discord-player-youtubei';
-import { initStreamer, spawnStream, takePrefetched, prefetchTrack, clearPrefetched } from './streamer';
+import { initStreamer, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
 import path from 'path';
 import fs from 'fs';
 import { config } from './config/config';
@@ -67,12 +67,22 @@ client.prefix = config.prefix;
             console.log(`[Stream] Iniciando pipe de yt-dlp para: ${track.title ?? track.url}`);
             stream = spawnStream(track.url, track.title, seek);
         }
-        // Si yt-dlp falla después de entregar el stream, discord-player solo ve que se
-        // acabó el audio: avisar como playerError para que el quiz/música reaccionen.
+        // Si yt-dlp falla ANTES de entregar el stream, playable() rechaza y discord-player
+        // emite playerError y pasa a la siguiente. Si falla DESPUÉS, discord-player no se
+        // entera (el demuxer se queda esperando datos): avisar y forzar el fin de la canción,
+        // solo si sigue siendo la actual (un stream viejo no debe cortar la siguiente).
+        let handedOver = false;
         stream.once('error', (err: Error) => {
+            if (!handedOver || queue.currentTrack !== track) return;
             queue.emit('playerError', queue, err, track);
+            queue.dispatcher?.audioPlayer?.stop(true);
         });
-        return stream;
+        // Opus en webm → directo a Discord, sin re-codificar (ver streamer.ts).
+        // Los tipos dicen Readable, pero discord-player 7.2 acepta también { stream, $fmt }
+        // (lo trata igual que lo que devuelve un extractor).
+        const playableStream = await playable(stream);
+        handedOver = true;
+        return playableStream as any;
     });
 
     // El extractor sigue buscando en YouTube; su createStream solo se usa para tracks

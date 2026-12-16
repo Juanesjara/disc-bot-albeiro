@@ -106,9 +106,12 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
     // Al saltar o parar, discord-player destruye lo que lee de aquí (demuxer o ffmpeg)
     // pero solo hace unpipe de este stream: yt-dlp seguía vivo y, en pistas largas,
     // bloqueado para siempre con el buffer lleno. Si el lector se cierra, cerrar también.
+    // Y al revés: pipe() no pasa los errores, así que si yt-dlp falla a mitad de canción
+    // se cierra el lector para que la canción termine en vez de quedarse en Buffering.
     const pipe = buffered.pipe.bind(buffered);
     buffered.pipe = ((dest: NodeJS.WritableStream, options?: { end?: boolean }) => {
         (dest as any).once?.('close', () => buffered.destroy());
+        buffered.once('error', () => (dest as any).destroy?.());
         return pipe(dest, options);
     }) as typeof buffered.pipe;
 

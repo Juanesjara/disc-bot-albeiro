@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection } from 'discord.js';
 import { Player, onBeforeCreateStream, onAfterCreateStream } from 'discord-player';
 import { SpotifyExtractor, AttachmentExtractor } from '@discord-player/extractor';
 import { YoutubeExtractor } from 'discord-player-youtubei';
-import { initStreamer, keepYtDlpUpdated, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
+import { initStreamer, keepYtDlpUpdated, LEAVE_ON_END_MS, spawnStream, takePrefetched, prefetchTrack, clearPrefetched, playable } from './streamer';
 import path from 'path';
 import fs from 'fs';
 import { config } from './config/config';
@@ -166,6 +166,29 @@ client.prefix = config.prefix;
     player.events.on('playerStart', prefetchNext);
     player.events.on('audioTrackAdd', prefetchNext);
     player.events.on('audioTracksAdd', prefetchNext);
+
+    // Al acabarse la cola, quedarse LEAVE_ON_END_MS por si piden otra (sin reconectar).
+    // No se usa leaveOnEndCooldown: su temporizador no se cancela nunca y uno viejo
+    // sacaba al bot mientras cargaba una canción nueva o en medio de un quiz.
+    const leaveTimers = new Map<string, NodeJS.Timeout>();
+    const cancelLeave = (queue: any) => {
+        const guildId = queue?.guild?.id;
+        clearTimeout(leaveTimers.get(guildId));
+        leaveTimers.delete(guildId);
+    };
+    player.events.on('emptyQueue', (queue: any) => {
+        const guildId = queue?.guild?.id;
+        if (!guildId || quizGuilds.has(guildId)) return;
+        cancelLeave(queue);
+        leaveTimers.set(guildId, setTimeout(() => {
+            leaveTimers.delete(guildId);
+            if (quizGuilds.has(guildId) || player.nodes.get(guildId) !== queue || queue.isPlaying()) return;
+            queue.delete();
+        }, LEAVE_ON_END_MS).unref());
+    });
+    for (const event of ['playerStart', 'audioTrackAdd', 'audioTracksAdd', 'queueDelete'] as const) {
+        player.events.on(event, cancelLeave);
+    }
     // Limpiar solo las precargas de ESE servidor. Durante el quiz, la cola se queda
     // vacía entre canciones: no tocar sus precargas (MusicQuiz.cleanup las limpia).
     player.events.on('emptyQueue', (queue: any) => {

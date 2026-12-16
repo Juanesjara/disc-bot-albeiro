@@ -13,10 +13,10 @@ const TIMEOUT_MS = 20_000;
 const MAX_TURNS = 4;
 
 const CAPABILITIES = 'poner canciones, saltar, parar, pausar, reanudar, ver la cola, ver qué suena, '
-    + 'pasar la letra de la canción, cambiar el volumen, quitar de la cola, limpiar la cola, loop, shuffle y quiz con una playlist de Spotify';
+    + 'pasar la letra de la canción, explicar cómo ajustar el volumen, quitar de la cola, limpiar la cola, loop, shuffle y quiz con una playlist de Spotify';
 // Por voz no se maneja el quiz (no se puede dictar la URL de la playlist)
 const VOICE_CAPABILITIES = 'poner canciones, saltar, parar, pausar, reanudar, ver la cola, ver qué suena, '
-    + 'pasar la letra de la canción, cambiar el volumen, quitar de la cola, limpiar la cola, loop y shuffle';
+    + 'pasar la letra de la canción, explicar cómo ajustar el volumen, quitar de la cola, limpiar la cola, loop y shuffle';
 
 const SYSTEM_PROMPT = `Eres el bot de música de un servidor de Discord. Los usuarios te mencionan con frases en español \
 para que hagas acciones. Tu único trabajo es traducir la frase a llamadas de herramientas.
@@ -25,7 +25,7 @@ Reglas:
 - Si la frase pide una o varias acciones, llama a las herramientas en el orden pedido. No escribas texto: \
 cada herramienta ya publica su propio mensaje en el canal.
 - Si a una acción le falta un dato obligatorio (qué canción poner, la URL de la playlist o el número de canciones \
-del quiz, el nivel de volumen, la posición a quitar), no llames ninguna herramienta y pide ese dato en una sola línea.
+del quiz, la posición a quitar), no llames ninguna herramienta y pide ese dato en una sola línea.
 - Si la frase no tiene que ver con estas acciones (charla, chistes, preguntas generales), no llames herramientas y \
 responde en una sola línea que solo sabes: ${CAPABILITIES}.
 - Nunca inventes URLs ni números que el usuario no dio.
@@ -73,16 +73,7 @@ const TOOLS: ToolDef[] = [
     },
     simple('nowplaying', 'Muestra qué canción está sonando.'),
     simple('lyrics', 'Publica la letra de la canción que está sonando ahora. Solo sirve para esa: si piden la letra de otra canción, no la llames y di que solo puedes dar la de la canción actual.'),
-    {
-        name: 'volume',
-        description: 'Cambia el volumen.',
-        parameters: {
-            type: 'object',
-            properties: { level: { type: 'integer', description: 'Volumen de 1 a 100' } },
-            required: ['level'],
-        },
-        toArgs: (i) => [String(i.level)],
-    },
+    simple('volume', 'Explica cómo subir o bajar el volumen: el bot no tiene volumen propio, cada uno lo ajusta en Discord. Llámala siempre que pidan cambiar el volumen, aunque no digan a cuánto.'),
     {
         name: 'remove',
         description: 'Quita una canción de la cola por su posición (1 = la siguiente en sonar).',

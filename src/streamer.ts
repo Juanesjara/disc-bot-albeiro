@@ -14,9 +14,6 @@ import ffmpegPath from 'ffmpeg-static';
 // - Precarga: prefetchTrack() arranca el stream de la siguiente canción mientras
 //   suena la actual; createStream lo recoge con takePrefetched() → transición
 //   casi instantánea. La cache es por servidor y distingue el seek.
-// - Opus directo: si YouTube dio Opus en webm, playable() lo marca como tal y
-//   discord-player manda esos paquetes a Discord sin decodificar ni re-codificar
-//   (requiere QUEUE_AUDIO_OPTIONS en la cola). Por eso el bot no tiene volumen.
 // ==========================================================================
 
 interface CacheEntry {
@@ -30,29 +27,6 @@ const MAX_CACHE = 2; // por servidor
 const TTL_MS = 15 * 60 * 1000; // si en 15 min no se usó, descartar (canción muy larga o cola cambiada)
 // Línea informativa de yt-dlp con el formato elegido, p. ej. "Downloading 1 format(s): 251"
 const FORMAT_LINE = /Downloading \d+ format\(s\): (\S+)/;
-// Si en este tiempo yt-dlp no dijo el formato, se entrega sin marcar (pasa por ffmpeg)
-const FORMAT_TIMEOUT_MS = 20_000;
-// Formato elegido por yt-dlp para cada stream (se conoce antes de que llegue el audio)
-const streamFormats = new WeakMap<PassThrough, string>();
-
-// Opciones de cola para mandar el Opus tal cual: con cualquier filtro o volumen
-// activo, discord-player decodifica a PCM y vuelve a codificar (peor calidad).
-export const QUEUE_AUDIO_OPTIONS = {
-    disableVolume: true,
-    disableBiquad: true,
-    disableEqualizer: true,
-    disableFilterer: true,
-    disableResampler: true,
-    disableCompressor: true,
-    disableReverb: true,
-    disableSeeker: true,
-};
-
-// itags de YouTube que son Opus en webm (con sufijos como 251-drc o 251-1).
-// 774 = Opus ~256 kbps (cuentas Premium). Uno desconocido no se marca: va por ffmpeg.
-export function isWebmOpusFormat(formatId: string | undefined): boolean {
-    return /^(249|250|251|774)(-|$)/.test(formatId ?? '');
-}
 
 export function initStreamer(cookies: string | null): void {
     cookiesFile = cookies;
@@ -92,11 +66,7 @@ export function spawnStream(url: string, title?: string, seekSeconds = 0): PassT
             if (line.startsWith('[')) {
                 // Mensajes informativos ([youtube], [info], [download]...): solo interesa el formato
                 const format = line.match(FORMAT_LINE)?.[1];
-                if (format) {
-                    console.log(`[Stream] formato ${format}: ${title ?? url}`);
-                    streamFormats.set(buffered, format);
-                    buffered.emit('format', format);
-                }
+                if (format) console.log(`[Stream] formato ${format}: ${title ?? url}`);
             } else {
                 lastErr = line;
                 console.error('[yt-dlp]', line);
@@ -230,27 +200,4 @@ export function clearPrefetched(guildId?: string): void {
     for (const id of guildIds) {
         for (const key of [...(cache.get(id)?.keys() ?? [])]) evict(id, key, 'limpieza');
     }
-}
-
-// Espera a que yt-dlp diga el formato y, si es Opus en webm, lo marca para que
-// discord-player lo mande directo a Discord. Si no (u otro formato, o yt-dlp falló
-// antes), devuelve el stream sin marcar y discord-player lo pasa por ffmpeg.
-// Si el stream murió antes (yt-dlp falló), rechaza: discord-player avisa con
-// playerError y pasa a la siguiente. Entregar un stream muerto dejaba la cola colgada.
-// No retrasa nada: el formato se conoce antes de que llegue el primer byte de audio.
-export function playable(stream: PassThrough): Promise<PassThrough | { stream: PassThrough; $fmt: 'webm/opus' }> {
-    return new Promise((resolve, reject) => {
-        let timer: NodeJS.Timeout | undefined;
-        const done = () => {
-            clearTimeout(timer);
-            stream.off('format', done);
-            stream.off('close', done);
-            if (stream.destroyed) return reject(stream.errored ?? new Error('el stream de yt-dlp se cerró antes de empezar'));
-            resolve(isWebmOpusFormat(streamFormats.get(stream)) ? { stream, $fmt: 'webm/opus' } : stream);
-        };
-        if (streamFormats.has(stream) || stream.destroyed) return done();
-        timer = setTimeout(done, FORMAT_TIMEOUT_MS);
-        stream.once('format', done);
-        stream.once('close', done);
-    });
 }

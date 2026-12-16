@@ -11,7 +11,7 @@ import { SpotifyService } from '../services/spotify';
 import { searchSongs } from '../services/youtubeMusic';
 import { Song } from '../types';
 import { config } from '../config/config';
-import { prefetchTrack, clearPrefetched, QUEUE_AUDIO_OPTIONS } from '../streamer';
+import { prefetchTrack, clearPrefetched } from '../streamer';
 import { logSendError } from '../utils/safeSend';
 import { matchesAnswer, isBlankAnswer, buildScoreboard } from './answers';
 
@@ -166,7 +166,7 @@ export class MusicQuiz {
                         leaveOnEnd: false,
                         leaveOnEmpty: true,
                         leaveOnEmptyCooldown: 5000,
-                        ...QUEUE_AUDIO_OPTIONS,
+                        volume: 75,
                     },
                 });
             }

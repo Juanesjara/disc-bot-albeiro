@@ -6,8 +6,7 @@ Bot de Discord con reproductor de música y quiz musical. Reproduce canciones de
 
 - Reproducción desde YouTube (streaming directo con yt-dlp) y enlaces de Spotify
 - Búsquedas por nombre en YouTube Music: solo devuelve canciones, no videos cualquiera
-- Cola con controles completos: saltar, quitar, mezclar, repetir
-- Audio de YouTube enviado a Discord tal cual (Opus, sin re-codificar) para que suene lo mejor posible
+- Cola con controles completos: saltar, quitar, mezclar, repetir, volumen
 - Letra de la canción que está sonando (de [lrclib](https://lrclib.net), sin clave)
 - Precarga de la siguiente canción para que no haya silencio entre temas
 - Quiz musical: adivina el artista y/o título de canciones de una playlist de Spotify
@@ -36,13 +35,11 @@ Todos los comandos se escriben en un canal de texto del servidor. Usa `=help <co
 | `=clear` | `=clearqueue` | Limpia la cola sin detener la canción actual |
 | `=loop [off\|track\|queue]` | `=repeat` | Cambia el modo de repetición |
 | `=shuffle` | — | Mezcla la cola |
-| `=volume` | `=vol` | Explica cómo ajustar el volumen desde Discord (el bot no tiene volumen propio) |
+| `=volume <1-100>` | `=vol` | Ajusta el volumen |
 
 Al buscar por nombre (`=play`, `=search` y el quiz) el bot consulta YouTube Music, así que encuentra la canción y no un video con el mismo nombre. Si YouTube Music falla o no encuentra nada, busca en YouTube normal.
 
-Mientras hay un quiz en el servidor, los comandos de música no están disponibles (salvo `=volume`, que solo explica cómo ajustarlo).
-
-El bot no tiene volumen propio: manda a Discord el Opus de YouTube sin procesarlo, porque cambiar el volumen obligaría a decodificar y volver a codificar el audio, y se oiría peor. Cada persona lo ajusta con clic derecho sobre el bot en el canal de voz → *Volumen de usuario*.
+Mientras hay un quiz en el servidor, los comandos de música no están disponibles (salvo `=volume`).
 
 ### Quiz musical
 

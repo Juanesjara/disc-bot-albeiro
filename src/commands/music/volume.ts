@@ -1,21 +1,26 @@
 import { Message } from 'discord.js';
+import { useQueue } from 'discord-player';
 import { BotClient, Command } from '../../types';
 
-// El bot manda el Opus de YouTube a Discord sin procesarlo (ver src/streamer.ts):
-// cambiar el volumen obligaría a decodificar y re-codificar, y se oye peor.
-// Se mantiene el comando (y la regla/herramienta de la IA) para explicar cómo hacerlo.
 const command: Command = {
     name: 'volume',
     aliases: ['vol'],
-    description: 'Explica cómo bajar o subir el volumen del bot',
-    usage: 'volume',
+    description: 'Ajusta el volumen (1-100)',
+    usage: 'volume <1-100>',
     category: 'Music',
-    execute(client: BotClient, message: Message) {
-        const name = client.user?.username ?? 'el bot';
-        return message.channel.send(
-            `:information_source: Para que suene mejor, mando el audio tal cual sale de YouTube y no tengo volumen propio. `
-            + `Cada uno lo ajusta en Discord: clic derecho sobre **${name}** en el canal de voz → *Volumen de usuario*.`,
-        );
+    execute(client: BotClient, message: Message, args: string[]) {
+        const queue = useQueue(message.guild!.id);
+        if (!queue?.isPlaying()) {
+            return message.channel.send(':warning: No hay música reproduciéndose.');
+        }
+
+        const vol = parseInt(args[0]);
+        if (isNaN(vol) || vol < 1 || vol > 100) {
+            return message.channel.send(`:warning: Uso: \`${client.prefix}volume <1-100>\``);
+        }
+
+        queue.node.setVolume(vol);
+        message.channel.send(`:white_check_mark: Volumen ajustado a **${vol}%**`);
     },
 };
 

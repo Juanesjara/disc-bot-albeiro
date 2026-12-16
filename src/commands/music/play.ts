@@ -4,7 +4,6 @@ import { BotClient, Command } from '../../types';
 import { config } from '../../config/config';
 import { rejectIfQuizActive } from '../../quiz/MusicQuiz';
 import { searchSongs } from '../../services/youtubeMusic';
-import { QUEUE_AUDIO_OPTIONS } from '../../streamer';
 
 const REMIX_KEYWORDS = [
     'remix', 'slowed', 'reverb', 'cover', 'hardstyle', 'dubstep',
@@ -82,7 +81,7 @@ const command: Command = {
                 requestedBy: message.author,
                 nodeOptions: {
                     metadata: { channel: message.channel as TextChannel },
-                    ...QUEUE_AUDIO_OPTIONS,
+                    volume: 75,
                     leaveOnEnd: true,
                     leaveOnEmpty: true,
                     leaveOnEmptyCooldown: 10000,
